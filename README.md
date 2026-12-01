@@ -65,8 +65,15 @@ Adding or changing a rule
    names it:
 
    ```
-   -A IPTABLECO-OUTPUT -o ${PUBIF} -d ${SOMEHOST} -p tcp --dport 3000 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT -m comment --comment "my service"
+   -4 -A IPTABLECO-OUTPUT -o ${PUBIF} -d ${SOMEHOST} -p tcp --dport 3000 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT -m comment --comment "my service"
    ```
+
+   A rule with an IPv4 address must start with `-4` (and one with an IPv6
+   address with `-6`): a line without either goes to both
+   `iptables-restore` and `ip6tables-restore`, and the other family
+   rejects the address. Every variable used must exist in
+   `iptables.env`; an undefined one expands to nothing and breaks the
+   line.
 
 4. Apply:
 
@@ -102,7 +109,9 @@ Notes
 -----
 
 - `restart` leaves the policies at ACCEPT for about one second, between
-  `stop` and `start`.
+  `stop` and `start`. If `start` fails, they stay at ACCEPT: fix the
+  file and run `restart` again, so that `stop` first clears any rules
+  the failed `start` had already applied.
 - `restore` replaces `iptables.rules` with the backup. Make a `backup`
   first if the current `iptables.rules` should be kept.
 - `flush` also deletes chains created by other tools (Docker, LXC); they
