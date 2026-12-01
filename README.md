@@ -1,48 +1,48 @@
-INSTALL
-=======
+iptableco
+=========
 
-Download the script (or clone to `/etc/iptableco`)
-(from now on, this is the working directory implied when a directory is not explicitely cited)
+A firewall for Slackware built on iptables and ip6tables. The rules live in
+user-defined chains (`IPTABLECO-INPUT`, `IPTABLECO-OUTPUT`, and
+`IPTABLECO-FORWARD` and `IPTABLECO-POSTROUTING` when used), so other tools
+that add their own chains (Docker, LXC) are left alone.
 
-If you download to a different folder `$DIFOLDER`, run:
+Version 3.1 (2026-06-04).
 
-```
-$DIFOLDER/rc.iptableco install
-```
 
-to create `/etc/iptableco` and a minimum `/etc/iptableco/iptables-main-up.rules`
+Files
+-----
 
--------------------------
+| Path                                            | Role                                                     |
+| ----------------------------------------------- | -------------------------------------------------------- |
+| `/etc/rc.d/rc.iptableco`                        | the control script                                       |
+| `/etc/iptableco/iptables.rules`                 | the rules, in `iptables-restore` format: source of truth |
+| `/etc/iptableco/iptables.env`                   | per-host variables used in the rules (`${PUBIF}`, ...)   |
+| `/etc/iptableco/<timestamp>-iptables-bkp.rules` | snapshots made by `backup`                               |
 
-Change directory to `cd /etc/iptableco` (from now on, consider this the working directory for the commands bellow), and
-copy the template to create rules for your server "myserver" with:
+At `start`, the script reads `iptables.env` (every assignment is exported)
+and runs the rules through `envsubst`, so `${NAME}` in `iptables.rules`
+becomes the value of `NAME` from `iptables.env`. The same file feeds both
+`iptables-restore` and `ip6tables-restore`; lines starting with `-4` or
+`-6` apply to one family only.
 
-```
-$ cp iptableco-template.sh iptableco-myserver.sh
-```
 
-To facilitate, we will create an optional link:
-
-```
-$ ln -s /etc/iptableco/iptableco-myserver.sh /etc/iptableco/iptableco.sh
-```
-
-Copy the script rc.iptableco to the rc.d folder (This is for Slackware. See your distro if this changes)
-
-```
-$ cp rc.iptableco /etc/rc.d/
-```
-
-Make it executable
+Install
+-------
 
 ```
-$ chmod +x /etc/rc.d/rc.iptableco
+# cp rc.iptableco /etc/rc.d/
+# chmod +x /etc/rc.d/rc.iptableco
+# /etc/rc.d/rc.iptableco install
 ```
 
-Add a call in your /etc/rc.d/rc.local (Again, Slackware. Check your distro on how to start services on boot). Edit the file and add:
+`install` creates `/etc/iptableco/` with a minimal `iptables.rules` (chain
+scaffolding, ACCEPT policies) and a skeleton `iptables.env`. It never
+overwrites existing files unless given `--force`.
+
+Edit `iptables.env` for the host, write the rules in `iptables.rules`, then
+start the firewall at boot from `/etc/rc.d/rc.local`:
 
 ```
-# Enabling rc.iptableco firewall script by drbeco version 20240406.094428
 if [ -x /etc/rc.d/rc.iptableco ]; then
     echo "Enabling rc.iptableco firewall"
     /etc/rc.d/rc.iptableco start
@@ -50,113 +50,72 @@ fi
 ```
 
 
-FIRST RUN
-=========
+Adding or changing a rule
+-------------------------
 
-0. `$ cd /etc/iptableco`
-1. Edit `iptableco.sh` to your liking
-2. Run it to see the results
+1. Snapshot the running rules:
 
-```
-   $ ./iptableco.sh
-```
+   ```
+   # /etc/rc.d/rc.iptableco backup
+   ```
 
-3. If no errors and everything as you want, save the restore files with:
+2. If the rule needs a new address or interface, add a variable to
+   `/etc/iptableco/iptables.env`.
+3. Add the rule to `/etc/iptableco/iptables.rules`, with a comment that
+   names it:
 
-```
-   $ ./iptableco.sh -s
-```
+   ```
+   -A IPTABLECO-OUTPUT -o ${PUBIF} -d ${SOMEHOST} -p tcp --dport 3000 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT -m comment --comment "my service"
+   ```
 
-This will save two files:
-* $thedate-iptables-main-up.rules and
-* $thedate-iptables-add-up.rules
+4. Apply:
 
-4. Start the first file with:
+   ```
+   # /etc/rc.d/rc.iptableco restart
+   ```
 
-```
-  $ /etc/rc.d/rc.iptableco restore $thedate-iptables-main-up.rules
-```
+5. Check that it is loaded:
 
-If needed, start any services that messes iptables up. Then you can add new rules with:
-
-```
-  $ /etc/rc.d/rc.iptableco add $thedate-iptables-add-up.rules # optional
-```
-
-5. Create your first backup with:
-
-```
-  $ /etc/rc.d/rc.iptableco backup
-```
-
-This will create a backup file located at /etc/iptableco. If needed, use restore:
-
-```
-  $ /etc/rc.d/rc.iptableco restore $thedate-iptables-bkp-up.rules
-```
+   ```
+   # /etc/rc.d/rc.iptableco status | grep "my service"
+   ```
 
 
-How to use IPTABLECO to update rules
-====================================
+Commands
+--------
 
-------------------------
-0. backup old rules
+| Command             | What it does                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------- |
+| `start`             | applies `iptables.rules` with the values of `iptables.env`                          |
+| `stop`              | resets built-in policies to ACCEPT and removes only the IPTABLECO chains            |
+| `restart`           | `stop`, one second, `start`                                                         |
+| `status`            | lists the IPTABLECO chains with counters; `status --force` shows everything         |
+| `backup`            | saves the kernel's current rules to `/etc/iptableco/<timestamp>-iptables-bkp.rules` |
+| `restore <file>`    | copies `<file>` over `iptables.rules` (asks first) and restarts                     |
+| `panic`             | drops all traffic except loopback and SSH from `${MAINIP}`                          |
+| `flush`             | opens everything: ACCEPT policies, all user chains deleted, other tools' too        |
+| `install [--force]` | creates `/etc/iptableco/` and the two skeleton files                                |
+| `help`              | shows the command list                                                              |
 
-```
-root# /etc/rc.d/rc.iptableco backup
-```
 
-------------------------
-1. generate new rules with your changes
+Notes
+-----
 
-```
-root# cd /etc/iptableco/
-root# vi ./iptableco.sh     ### add new rules
-root# ./iptableclo.sh -s    ### save rules in a iptables compatible file
-```
+- `restart` leaves the policies at ACCEPT for about one second, between
+  `stop` and `start`.
+- `restore` replaces `iptables.rules` with the backup. Make a `backup`
+  first if the current `iptables.rules` should be kept.
+- `flush` also deletes chains created by other tools (Docker, LXC); they
+  must be recreated afterwards.
 
-------------------------
-2. apply the changes to IPV4 and IPV6
 
-```
-root# /etc/rc.d/rc.iptableco restore 20240325151640-iptables-main-up.rules
-```
-
-If needed, start any services that messes iptables up. Then you can add new rules with:
-
-```
-root# /etc/rc.d/rc.iptableco add 20240325151640-iptables-add-up.rules
-```
-
-------------------------
-3. Check if all good. Order:
-
-        - invalid rules
-        - localhost     lo
-        - ping          icmp
-        - ssh           22
-        - dns           53
-        - https         443
-        - http          80
-        - ftp           21
-        - ntp           123
-        - smtp          25, 465, 587
-        - gopher        70
-        - rsync         873
-        - dropbox       17500
-        ---------------------
-        - docker rules to append
-
-------------------------
-
-Copyright and Author
-====================
-
+Author
+------
 
 * License: GNU/GPL v2.0
 * rc.iptableco (C) 2016-present
 * Author: Prof. Dr. Ruben Carlo Benante
 * Contact email: rcb at beco.cc
-* Cretion: 2016-05-26
-* Last update: 2024-04-04
-
+* Creation: 2016-05-26
+* v3: 2026-06-03, chain-based architecture
+* v3.1: 2026-06-04, status shows FORWARD and IPv6 nat
