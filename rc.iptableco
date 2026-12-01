@@ -241,10 +241,10 @@ case "$comm" in
                 $IPT  -P $c ACCEPT                               # reset built-in policy IPv4
                 $IP6T -P $c ACCEPT                               # reset built-in policy IPv6
             fi
-            $IPT  $t -D $c -j IPTABLECO-$c 2>/dev/null || true   # remove jump  IPv4
+            while $IPT  $t -D $c -j IPTABLECO-$c 2>/dev/null ; do : ; done   # remove every jump IPv4
             $IPT  $t -F IPTABLECO-$c       2>/dev/null || true   # flush rules  IPv4
             $IPT  $t -X IPTABLECO-$c       2>/dev/null || true   # delete chain IPv4
-            $IP6T $t -D $c -j IPTABLECO-$c 2>/dev/null || true   # remove jump  IPv6
+            while $IP6T $t -D $c -j IPTABLECO-$c 2>/dev/null ; do : ; done   # remove every jump IPv6
             $IP6T $t -F IPTABLECO-$c       2>/dev/null || true   # flush rules  IPv6
             $IP6T $t -X IPTABLECO-$c       2>/dev/null || true   # delete chain IPv6
         done
